@@ -1,0 +1,9 @@
+{
+  "model": "OpenFGA-style relationship model",
+  "types": {
+    "order": {"relations": {"owner": "user", "viewer": "owner", "refund_initiator": "owner"}},
+    "org": {"relations": {"manager": "user"}}
+  },
+  "tuples_from": {"owner": "orders table (user_id)", "manager": "tool_policy.json roles"},
+  "notes": "No role may view or refund another customer's order. The manager only approves queued refunds."
+}

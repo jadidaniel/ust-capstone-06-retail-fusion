@@ -1,0 +1,10 @@
+.env
+.env.prod
+.git
+deploy/certs
+logs
+tests
+data/demo_credentials.json
+data/.auth_secret
+**/__pycache__
+*.docx

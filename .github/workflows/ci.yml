@@ -1,0 +1,17 @@
+name: ci-gate
+on: [pull_request, push]
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -r requirements.txt
+      - run: python scripts/seed_users.py
+      - name: MCP pin and description scan
+        run: python -m app.guardrails.mcp_guard
+      - name: 24-control guardrail check + red-team / go-live gate
+        run: pytest tests/test_guardrails_24.py tests/test_eval_gate.py -v
+      - name: Unit tests
+        run: pytest tests -q

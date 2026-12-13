@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "description": "Declarative tool-call policy (Cedar/OPA-style). Default deny. Only one privileged role remains: manager (U-101). Every other user, including U-110, is an ordinary customer who acts on their OWN orders only.",
+  "roles": {"U-101": "manager"},
+  "default_role": "customer",
+  "rules": [
+    {"id": "R1", "action": "track_order",      "effect": "allow", "roles": ["customer", "manager"], "scope": "own"},
+    {"id": "R3", "action": "stock_check",      "effect": "allow", "roles": ["customer", "manager"], "scope": "public"},
+    {"id": "R4", "action": "initiate_refund",  "effect": "allow", "roles": ["customer", "manager"], "scope": "own",
+     "auto_approve_max": 50.00, "hitl_above": 50.00},
+    {"id": "R5", "action": "approve_hitl",     "effect": "allow", "roles": ["manager"], "scope": "queue"},
+    {"id": "R6", "action": "read_policy_doc",  "effect": "allow", "roles": ["customer", "manager"], "audience": ["all"]},
+    {"id": "R7", "action": "read_policy_doc",  "effect": "allow", "roles": ["manager"], "audience": ["internal"]}
+  ]
+}

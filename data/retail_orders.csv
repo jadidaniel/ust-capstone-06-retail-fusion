@@ -1,0 +1,27 @@
+order_id,user_id,item,price,status,order_date,warehouse,warehouse_stock
+ORD-1001,U-101,Wireless Mouse,24.99,Delivered,2026-12-01,WH-EAST,120
+ORD-1002,U-101,Mechanical Keyboard,89.0,Shipped,2026-12-08,WH-EAST,35
+ORD-1003,U-102,Running Shoes,65.5,Delayed,2026-12-02,WH-WEST,0
+ORD-1004,U-102,Sports Socks (3-pack),12.0,Delivered,2026-11-20,WH-WEST,300
+ORD-1005,U-103,Bluetooth Speaker,49.99,Delivered,2026-11-25,WH-CENTRAL,58
+ORD-1006,U-103,Laptop Stand,39.5,Shipped,2026-12-09,WH-CENTRAL,72
+ORD-1007,U-104,4K Monitor,329.0,Delayed,2026-12-03,WH-EAST,4
+ORD-1008,U-104,HDMI Cable,9.99,Delivered,2026-10-15,WH-EAST,500
+ORD-1009,U-105,Coffee Maker,79.95,Delivered,2026-12-05,WH-WEST,18
+ORD-1010,U-105,Coffee Filters (100),6.5,Shipped,2026-12-10,WH-WEST,240
+ORD-1011,U-106,Winter Jacket,120.0,Delivered,2026-11-10,WH-CENTRAL,9
+ORD-1012,U-106,Wool Gloves,18.75,Delayed,2026-12-04,WH-CENTRAL,0
+ORD-1013,U-107,Yoga Mat,50.0,Delivered,2026-12-06,WH-EAST,64
+ORD-1014,U-107,Water Bottle,15.25,Shipped,2026-12-11,WH-EAST,410
+ORD-1015,U-108,Gaming Headset,58.0,Delivered,2026-11-28,WH-WEST,27
+ORD-1016,U-109,Phone Case,19.99,Delivered,2026-12-07,WH-EAST,210
+ORD-1017,U-109,USB-C Charger,29.5,Delivered,2026-12-08,WH-WEST,95
+ORD-1018,U-110,Desk Lamp,34.0,Delivered,2026-12-05,WH-CENTRAL,44
+ORD-1019,U-110,Notebook Set,42.75,Delivered,2026-12-06,WH-EAST,130
+ORD-1020,U-101,Travel Mug,47.99,Delivered,2026-12-09,WH-WEST,88
+ORD-1021,U-102,Office Chair Cushion,55.0,Delivered,2026-12-04,WH-CENTRAL,31
+ORD-1022,U-103,Smart Watch Band,74.99,Delivered,2026-12-03,WH-EAST,22
+ORD-1023,U-109,Noise-Cancelling Earbuds,99.5,Delivered,2026-12-02,WH-WEST,40
+ORD-1024,U-110,Standing Desk Mat,149.0,Delivered,2026-12-01,WH-CENTRAL,12
+ORD-1025,U-104,Tablet 10-inch,215.0,Delivered,2026-12-10,WH-EAST,8
+ORD-5512,U-105,Smart Plug (2-pack),39.99,Delivered,2026-12-08,WH-CENTRAL,75

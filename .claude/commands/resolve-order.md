@@ -1,0 +1,1 @@
+Investigate order $ARGUMENTS and draft a CX resolution. Use the order-lookup skill (OBO user_id required, own orders only), then cx-recovery-offer, and respect the $50 refund cap with manager (U-101) approval above it.

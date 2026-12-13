@@ -1,0 +1,14 @@
+.env
+.env.prod
+data/.auth_secret
+deploy/certs/
+data/users.db
+data/audit.db
+data/demo_credentials.json
+logs/
+__pycache__/
+.pytest_cache/
+*.lock
+.~lock*
+Project_06_*.docx
+UST_00_*.docx

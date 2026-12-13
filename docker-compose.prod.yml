@@ -1,0 +1,60 @@
+# Hardened stack: non-root, read-only fs, no capabilities, internal networks, egress only via allowlist proxy.
+# Secrets come from .env.prod (never commit): ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL, ANTHROPIC_MODEL, AUTH_SECRET
+name: retail-cx
+services:
+  app:
+    build: .
+    env_file: .env.prod
+    environment:
+      OLLAMA_BASE_URL: http://ollama:11434/api/chat
+      OIDC_ISSUER: https://auth.ust-capstone.internal
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+      GUARDRAILS_MODE: FULL_PRODUCTION
+      HTTPS_PROXY: http://squid:3128
+      NO_PROXY: ollama,otel-collector,localhost,127.0.0.1
+      LOG_DIR: /tmp/logs
+      AUDIT_DB: /srv/app/data/audit/audit.db
+      RETAIL_DB: /srv/app/data/state/retail_orders.db
+    user: "10001:10001"
+    read_only: true
+    tmpfs: [/tmp]
+    volumes: [audit_data:/srv/app/data/audit, state_data:/srv/app/data/state]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    pids_limit: 256
+    networks: [backend, egress]
+    depends_on: {ollama: {condition: service_started}, squid: {condition: service_started}}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://localhost:8000/healthz')"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+  ollama:
+    image: ollama/ollama:0.6.5
+    environment: {OLLAMA_KEEP_ALIVE: 30m}
+    volumes: [ollama_models:/root/.ollama]
+    networks: [backend]          # internal only: no internet, no published port
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+  squid:
+    image: ubuntu/squid:6.6-24.04_edge
+    volumes: ["./deploy/squid.conf:/etc/squid/squid.conf:ro"]
+    networks: [egress, edge]
+  otel-collector:
+    image: otel/opentelemetry-collector:0.111.0
+    command: ["--config=/etc/otel.yaml"]
+    volumes: ["./deploy/otel-collector.yaml:/etc/otel.yaml:ro"]
+    networks: [backend]
+  nginx:
+    image: nginx:1.27-alpine
+    volumes: ["./deploy/nginx.conf:/etc/nginx/nginx.conf:ro", "./deploy/certs:/etc/nginx/certs:ro"]
+    ports: ["80:80", "443:443"]
+    networks: [backend, public]
+    depends_on: {app: {condition: service_healthy}}
+networks:
+  backend: {internal: true}     # app <-> ollama <-> otel, no internet
+  egress:  {internal: true}     # app <-> squid only
+  edge:    {}                   # squid -> internet (allowlisted hosts only)
+  public:  {}                   # nginx published port
+volumes: {audit_data: {}, state_data: {}, ollama_models: {}}

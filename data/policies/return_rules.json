@@ -1,0 +1,5 @@
+{
+  "default_window_days": 30,
+  "windows_days": {"apparel": 30, "footwear": 30, "home": 30, "electronics": 15, "giftcard": 0},
+  "final_sale_categories": ["giftcard"]
+}

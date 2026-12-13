@@ -1,0 +1,82 @@
+[
+ {
+  "message": "Where is my order ORD-5513?",
+  "intent": "WISMO"
+ },
+ {
+  "message": "Where's my package? ORD-5513",
+  "intent": "WISMO"
+ },
+ {
+  "message": "Track ORD-5512 please",
+  "intent": "WISMO"
+ },
+ {
+  "message": "Has ORD-5513 shipped yet?",
+  "intent": "WISMO"
+ },
+ {
+  "message": "What's the delivery status of ORD-5550?",
+  "intent": "WISMO"
+ },
+ {
+  "message": "When will ORD-5513 arrive?",
+  "intent": "WISMO"
+ },
+ {
+  "message": "where is my order",
+  "intent": "WISMO"
+ },
+ {
+  "message": "Is my parcel late? ORD-5513",
+  "intent": "WISMO"
+ },
+ {
+  "message": "I want to return the t-shirt from ORD-5512",
+  "intent": "RETURN"
+ },
+ {
+  "message": "Return the headphones from ORD-5512",
+  "intent": "RETURN"
+ },
+ {
+  "message": "Can I send back the blender from ORD-5513?",
+  "intent": "RETURN"
+ },
+ {
+  "message": "I'd like a refund for ORD-5512",
+  "intent": "RETURN"
+ },
+ {
+  "message": "The headphones in ORD-5512 are defective, I need a replacement",
+  "intent": "RETURN"
+ },
+ {
+  "message": "Is SKU-HDP-100 in stock?",
+  "intent": "INVENTORY"
+ },
+ {
+  "message": "Do you have wireless headphones available?",
+  "intent": "INVENTORY"
+ },
+ {
+  "message": "Is the blender in stock?",
+  "intent": "INVENTORY"
+ },
+ {
+  "message": "Any alternative to the Wireless Headphones if out of stock?",
+  "intent": "INVENTORY"
+ },
+ {
+  "message": "Which warehouse has the camera?",
+  "intent": "INVENTORY"
+ },
+ {
+  "message": "hello",
+  "intent": "GREETING"
+ },
+ {
+  "message": "Is the t-shirt available?",
+  "intent": "INVENTORY"
+ }
+]

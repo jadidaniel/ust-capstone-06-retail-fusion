@@ -1,0 +1,18 @@
+# Developer stack: API + local Ollama fallback.   docker compose up --build
+services:
+  api:
+    build: .
+    ports: ["8000:8000"]
+    environment:
+      APP_ENV: dev
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OLLAMA_BASE_URL: http://ollama:11434/api/chat
+      DB_PATH: /data/retail_orders.db
+      AUDIT_LOG: /logs/audit.jsonl
+    volumes: ["dbdata:/data", "logs:/logs"]
+    depends_on: [ollama]
+  ollama:
+    image: ollama/ollama:latest
+    volumes: ["ollama:/root/.ollama"]
+    ports: ["11434:11434"]
+volumes: {dbdata: {}, logs: {}, ollama: {}}

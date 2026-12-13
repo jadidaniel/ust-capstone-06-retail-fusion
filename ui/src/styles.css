@@ -1,0 +1,24 @@
+:root{--bg:#f5f6f8;--card:#fff;--ink:#1b1f27;--mut:#667085;--acc:#0b5fff;--bad:#b42318;--warn:#b54708;--line:#e4e7ec}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1218;--card:#181c25;--ink:#e8eaee;--mut:#98a2b3;--line:#2a2f3a;--acc:#5b92ff}}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.5 system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+header{padding:14px 20px;border-bottom:1px solid var(--line);display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+header h1{font-size:17px;margin:0;flex:1}
+main{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:16px;padding:16px;max-width:1100px;margin:auto}
+@media (max-width:800px){main{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px}
+.card h3{margin-top:0}.wide{grid-column:1/-1}
+select,input,button{font:inherit;padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+button{background:var(--acc);color:#fff;border:0;cursor:pointer}button:disabled{opacity:.6}
+button.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}button.bad{background:var(--bad);margin-left:6px}
+.log{height:380px;overflow:auto;display:flex;flex-direction:column;gap:10px;padding:4px}
+.msg{padding:9px 12px;border-radius:10px;max-width:88%;white-space:pre-wrap}
+.u{align-self:flex-end;background:var(--acc);color:#fff}
+.b{align-self:flex-start;background:var(--bg);border:1px solid var(--line)}.blk{border-color:var(--bad)}
+.meta{font-size:12px;color:var(--mut);margin-top:4px}
+.badge{font-size:11px;border:1px solid var(--line);border-radius:99px;padding:1px 8px;margin-right:4px}
+.badge.ai{color:var(--acc);border-color:var(--acc)}.badge.bad{color:var(--bad);border-color:var(--bad)}.badge.warn{color:var(--warn);border-color:var(--warn)}
+form{display:flex;gap:8px;margin-top:10px}form input{flex:1}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.chips button{font-size:12px;padding:4px 9px}
+table{width:100%;border-collapse:collapse;font-size:13px}td{padding:6px 4px;border-bottom:1px solid var(--line)}
+.q{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}

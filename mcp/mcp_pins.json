@@ -1,0 +1,18 @@
+{
+  "servers": {
+    "retail_orders": {
+      "package": "@modelcontextprotocol/server-sqlite@0.6.2",
+      "integrity": "TODO-npm-view"
+    },
+    "return_policies": {
+      "package": "@modelcontextprotocol/server-filesystem@2025.8.21",
+      "integrity": "TODO-npm-view"
+    }
+  },
+  "tool_manifests": {
+    "local_tools": {
+      "file": "local_tools.manifest.json",
+      "sha256": "be3bde488454329c9b18269aba486b04c138565ff50025b24423addbe5b7d3de"
+    }
+  }
+}

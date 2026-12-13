@@ -1,0 +1,8 @@
+{
+  "server": "retail_orders_local",
+  "tools": [
+    {"name": "order_lookup", "description": "Fetch order and shipment status for the authenticated customer only. The user identity is taken from the OBO token, never from arguments."},
+    {"name": "check_stock", "description": "Return per-warehouse stock for a SKU and the nearest fulfilment centre."},
+    {"name": "request_refund", "description": "Compute a refund from catalogue prices and submit it to the OPA policy. Amounts above the auto cap are queued for supervisor approval."}
+  ]
+}

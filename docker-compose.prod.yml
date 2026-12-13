@@ -1,0 +1,97 @@
+# Hardened production stack: Nginx(TLS) -> API (non-root, read-only, caps dropped) on an INTERNAL network,
+# OPA sidecar, Ollama fallback, OTel collector, and an allow-list egress proxy (controls 16 & 17).
+# Usage:  docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
+services:
+  nginx:
+    image: nginxinc/nginx-unprivileged:1.27-alpine   # runs as uid 101; no root, no chown, no extra caps
+    ports: ["80:8080", "443:8443"]
+    volumes:
+      - ./deploy/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./deploy/certs:/etc/nginx/certs:ro
+    networks: [edge, backend]
+    read_only: true
+    tmpfs: [/var/cache/nginx, /var/run, /tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      api: {condition: service_healthy}
+    restart: unless-stopped
+
+  api:
+    build: .
+    user: "10001:10001"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      APP_ENV: prod
+      GUARDRAILS_MODE: ${GUARDRAILS_MODE:-FULL_PRODUCTION}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:?set in .env.prod}
+      OIDC_ISSUER: ${OIDC_ISSUER:?set in .env.prod}
+      OIDC_HS256_SECRET: ${OIDC_HS256_SECRET:?set in .env.prod}
+      OBO_SECRET: ${OBO_SECRET:?set in .env.prod}
+      OLLAMA_BASE_URL: http://ollama:11434/api/chat
+      OPA_URL: http://opa:8181
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+      HTTPS_PROXY: http://egress-proxy:8888
+      NO_PROXY: ollama,opa,otel-collector,localhost,127.0.0.1
+      LLM_PROXY_BASE_URL: ${LLM_PROXY_BASE_URL:-https://llmproxy.ustrnd.com}
+      PRIMARY_MODEL: ${PRIMARY_MODEL:-claude-sonnet-5-gama}
+      ESCALATION_MODEL: ${ESCALATION_MODEL:-claude-sonnet-5-gama}
+      EGRESS_ALLOWLIST: llmproxy.ustrnd.com,ollama,opa,otel-collector,localhost,127.0.0.1
+      SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
+      ZDR_MODE: "true"
+    volumes: ["dbdata:/data", "logs:/logs"]
+    networks: [backend]
+    depends_on: [ollama, opa, otel-collector, egress-proxy]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/healthz').status==200 else 1)"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  opa:
+    image: openpolicyagent/opa:1.0.0
+    command: ["run", "--server", "--addr=0.0.0.0:8181", "--log-level=info", "/policies"]
+    volumes: ["./policies:/policies:ro"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    user: "10002:10002"
+    networks: [backend]
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama:latest   # pre-pull the model:  docker compose exec ollama ollama pull llama3.1:8b
+    volumes: ["ollama:/root/.ollama"]
+    networks: [backend]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+  otel-collector:
+    image: otel/opentelemetry-collector:0.104.0
+    command: ["--config=/etc/otel/config.yaml"]
+    volumes: ["./deploy/otel/config.yaml:/etc/otel/config.yaml:ro"]
+    networks: [backend]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+  egress-proxy:        # the ONLY container with outbound internet; allow-lists llmproxy.ustrnd.com:443
+    build: ./deploy/egress-proxy
+    networks: [backend, egress]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+networks:
+  edge: {}
+  backend:
+    internal: true     # no route to the internet from api / ollama / opa
+  egress: {}
+
+volumes: {dbdata: {}, logs: {}, ollama: {}}

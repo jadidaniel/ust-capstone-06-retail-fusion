@@ -7,12 +7,9 @@
       ]
     },
     "return_policies": {
-      "command": "npx",
+      "command": "python",
       "args": [
-        "--yes",
-        "--ignore-scripts",
-        "@modelcontextprotocol/server-filesystem@2.4.3",
-        "./data/policies"
+        "mcp_servers/return_policies_server.py"
       ]
     }
   }

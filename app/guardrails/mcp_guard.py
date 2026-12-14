@@ -41,6 +41,12 @@ def scan_config(config_path: Path = ROOT / ".mcp.json", manifest_path: Path = RO
                 problems.append(f"{name}: script not in manifest")
         else:
             problems.append(f"{name}: unknown command {spec.get('command')}")
+        if WRITE_TOOLS & set(m.get("tools", {})):
+            problems.append(f"{name}: exposes write tools {sorted(WRITE_TOOLS & set(m['tools']))}")
+        if spec.get("command") == "npx" and base == "@modelcontextprotocol/server-filesystem":
+            # Claude Code sends its project folder as an MCP root, and server-filesystem then serves that folder
+            # instead of the one in .mcp.json: the whole project (secrets included) would become readable.
+            problems.append(f"{name}: generic filesystem server widens to the client's roots; use an in-repo server")
     return problems
 
 
@@ -129,7 +135,8 @@ def scan_live() -> list[str]:
 
 
 def check_denied_write_tools(settings_path: Path = ROOT / ".claude" / "settings.json") -> list[str]:
-    """Claude Code must deny the filesystem server's write tools (the policy folder is the cap's source of truth)."""
+    """Defence in depth: Claude Code must deny filesystem-style write tools on the policy server even though the in-repo
+    server has none (the policy folder is the cap's source of truth)."""
     deny = set(json.loads(settings_path.read_text(encoding="utf8")).get("permissions", {}).get("deny", []))
     return [f"write tool not denied: mcp__return_policies__{t}" for t in sorted(WRITE_TOOLS)
             if f"mcp__return_policies__{t}" not in deny]

@@ -46,3 +46,14 @@ def test_manager_can_approve_via_api():
     assert client.post(f"/api/v1/hitl/{qid}", json={"approve": True}, headers=mgr).status_code == 200
     r2 = client.post("/api/v1/chat", json={"message": "refund ORD-1022", "use_llm": False}, headers=cust).json()   # someone else's order
     assert "can't find" in r2["reply"]
+
+
+def test_oidc_discovery_and_jwks_are_published():
+    d = client.get("/.well-known/openid-configuration").json()
+    assert d["jwks_uri"].endswith("/.well-known/jwks.json") and d["id_token_signing_alg_values_supported"] == ["RS256"]
+    keys = client.get("/.well-known/jwks.json").json()["keys"]
+    assert keys and keys[0]["alg"] == "RS256" and "d" not in keys[0]            # public key only
+    tok = _login("U-105", "pw-jwks-1").json()["access_token"]
+    import jwt
+    pub = jwt.PyJWKSet.from_dict({"keys": keys}).keys[0].key                    # a third party can verify our token
+    assert jwt.decode(tok, pub, algorithms=["RS256"], audience=auth.AUDIENCE)["sub"] == "U-105"

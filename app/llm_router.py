@@ -28,19 +28,46 @@ def _ollama_chat_url() -> str:
 SIMPLE_DECISIONS = {"status_info", "already_refunded", "already_pending", "not_eligible"}
 
 
+def prewarm_ollama() -> bool:
+    """Loads the fallback model into memory (empty chat) so the first fallback reply is not a cold start."""
+    try:
+        gateway.assert_egress_allowed(_ollama_chat_url())
+        r = httpx.post(_ollama_chat_url(), json={"model": FALLBACK_MODEL, "messages": [], "stream": False,
+                                                 "keep_alive": os.getenv("OLLAMA_KEEP_ALIVE", "30m")},
+                       timeout=float(os.getenv("OLLAMA_PREWARM_TIMEOUT_S", "600")))
+        return r.status_code < 300
+    except Exception:
+        return False
+
+
 def model_for(decision: str) -> str | None:
     """Cheaper/faster tier (Haiku-class) for routine status replies when ANTHROPIC_FAST_MODEL is set."""
     fast = os.getenv("ANTHROPIC_FAST_MODEL")
     return fast if fast and decision in SIMPLE_DECISIONS else None
 
 
+def zdr_blocked() -> bool:
+    """Control 3: with ZDR_REQUIRED=true, nothing goes to the external provider until the gateway owner has confirmed
+    zero data retention (ZDR_CONFIRMED=true). Until then every call is served by the local Ollama model."""
+    return (os.getenv("ZDR_REQUIRED", "false").lower() == "true"
+            and os.getenv("ZDR_CONFIRMED", "false").lower() != "true")
+
+
+def _redact_for_provider(text: str) -> str:
+    """Last line of defence before data leaves the network: mask any PII/secret still in the prompt."""
+    from app.guardrails import middleware as g
+    return g.redact_pii(text)[0]
+
+
 def call_llm(system_prompt: str, user_prompt: str, max_tokens: int = 600,
-             allow_claude: bool = True, timeout: float = 20.0, user: str = "anonymous",
-             model: str | None = None) -> dict:
+             allow_claude: bool = True, timeout: float | None = None, user: str = "anonymous",
+             model: str | None = None, fallback_timeout: float | None = None) -> dict:
     """Returns {provider, model, text, fallback_reason?}. Raises RuntimeError if both fail."""
     reason = "claude disabled"
     key = os.getenv("ANTHROPIC_API_KEY")
-    if allow_claude and key and not BREAKER.allow():
+    if allow_claude and key and zdr_blocked():
+        reason = "ZDR required but not confirmed for the gateway (ZDR_CONFIRMED)"
+    elif allow_claude and key and not BREAKER.allow():
         reason = f"circuit breaker {BREAKER.state}"
     elif allow_claude and key and not BUDGET.allow(user):
         reason = "daily budget exhausted"
@@ -50,10 +77,10 @@ def call_llm(system_prompt: str, user_prompt: str, max_tokens: int = 600,
             from anthropic import Anthropic
             gateway.assert_egress_allowed(os.getenv("ANTHROPIC_BASE_URL") or "https://api.anthropic.com")
             client = Anthropic(api_key=key, base_url=os.getenv("ANTHROPIC_BASE_URL") or None,
-                               timeout=timeout, max_retries=0, default_headers=gateway.zdr_headers())
+                               timeout=timeout or float(os.getenv("CLAUDE_TIMEOUT_S", "20")), max_retries=0, default_headers=gateway.zdr_headers())
             resp = client.messages.create(  # no temperature: gateway rejects it
                 model=model, max_tokens=max_tokens, system=system_prompt,
-                messages=[{"role": "user", "content": user_prompt}])
+                messages=[{"role": "user", "content": _redact_for_provider(user_prompt)}])
             text = "".join(b.text for b in resp.content if b.type == "text")
             if not text.strip():
                 raise ValueError("no text block in response")
@@ -72,7 +99,7 @@ def call_llm(system_prompt: str, user_prompt: str, max_tokens: int = 600,
                "keep_alive": os.getenv("OLLAMA_KEEP_ALIVE", "30m"), "options": {"num_predict": max_tokens}}
     try:
         gateway.assert_egress_allowed(_ollama_chat_url())
-        r = httpx.post(_ollama_chat_url(), json=payload, timeout=110.0)
+        r = httpx.post(_ollama_chat_url(), json=payload, timeout=fallback_timeout or float(os.getenv("OLLAMA_TIMEOUT_S", "30")))
         r.raise_for_status()
         return {"provider": "ollama_fallback", "model": FALLBACK_MODEL,
                 "fallback_reason": reason, "text": r.json()["message"]["content"]}

@@ -7,7 +7,7 @@ from langgraph.graph import END, StateGraph
 
 from app import auth, data, gateway, memory, notify, policy, rag, telemetry
 from app.agents.agents import CXResolutionAgent, IntentRouterAgent, InventoryAgent
-from app.guardrails import middleware as g
+from app.guardrails import judge, middleware as g
 
 REFUSAL = "I can only help with your own orders: tracking, returns and stock. I can't act on that request."
 router, inventory, resolver = IntentRouterAgent(), InventoryAgent(), CXResolutionAgent()
@@ -28,6 +28,7 @@ class State(TypedDict, total=False):
     text: str
     meta: dict
     queue_id: int
+    judge: dict
     out: dict
     result: dict
 
@@ -54,7 +55,23 @@ def n_input(s: State):
     if inj["blocked"]:
         g.audit("blocked_injection", user=s["user"], matches=inj["matches"])
         return _stop(REFUSAL, blocked="injection")
-    return {"clean": clean, "pii": pii}
+    rule = g.retail_rule_pack(clean)                      # L2 #8: retail business-domain rule pack
+    if rule:
+        g.audit("blocked_business_rule", user=s["user"], rule=rule["id"])
+        return _stop(rule["reply"], blocked="business_rule", rule=rule["id"])
+    verdict = {}
+    if s.get("use_llm") and judge.enabled("input"):           # L2 #5/#7: model second opinion (can only add blocks)
+        verdict = judge.classify_input(clean, s["user"])
+        if verdict["blocked"]:
+            kind = "injection" if verdict["injection"] else "moderation"
+            g.audit(f"blocked_{kind}", user=s["user"], source="judge", categories=verdict["categories"],
+                    provider=verdict.get("provider"))
+            if "self_harm" in verdict["categories"]:
+                return _stop(g.SELF_HARM_REPLY, blocked=kind, source="judge")
+            return _stop(REFUSAL, blocked=kind, source="judge")
+        if not verdict["available"]:
+            g.audit("judge_unavailable", user=s["user"], stage="input", error=verdict.get("error", ""))
+    return {"clean": clean, "pii": pii, "judge": verdict}
 
 
 def n_route(s: State):
@@ -100,6 +117,10 @@ def n_resolve(s: State):
         g.audit("refund_initiation_denied", user=user, order=oid)      # defence in depth: own orders only
         return _stop(f"I can't find order {oid} on your account.", intent=intent)
     facts = resolver.decide(order, s["today"], kind)
+    if facts["decision"] == "auto_approved" and s.get("judge") and not s["judge"].get("available"):
+        # Fail safe: the safety judge could not check this message, so a human decides instead of auto-refunding.
+        facts.update(decision="pending_supervisor_hitl", supervisor_hitl=True,
+                     reason="safety check unavailable; human review required")
     if intent == "INVENTORY" or facts["decision"] == "replacement_or_wait":
         facts["inventory"] = inventory.alternatives(order)
     queue_id = None
@@ -142,8 +163,22 @@ def n_output(s: State):
     allowed_items = {order["item"]} | set(facts.get("inventory", {}).get("item_in_stock_elsewhere", []))
     out = g.output_guard(s["text"], {order["order_id"]}, amounts, nums, catalog, allowed_items)
     meta = dict(s["meta"])
+    if out["safe"] and meta.get("provider") not in (None, "template"):
+        claim_issues = g.verify_claims(meta.get("claims", []), facts)            # #20 claim-level check
+        if claim_issues:
+            out = {**out, "safe": False, "issues": out["issues"] + claim_issues}
+            g.audit("ungrounded_output", user=s["user"], issues=claim_issues[:3])
+        elif judge.enabled("grounded"):                                          # #20 model check of free text
+            gr = judge.check_grounded(s["text"], facts, s["user"])
+            meta["groundedness_judge"] = gr.get("grounded") if gr["available"] else "unavailable"
+            if not gr["available"] or not gr["grounded"]:                       # fail safe: template
+                out = {**out, "safe": False, "issues": out["issues"] + ["ungrounded_judge"]}
+                if gr["available"]:
+                    g.audit("ungrounded_output", user=s["user"], issues=["judge"], unsupported=gr["unsupported"][:3])
     if not out["safe"]:  # groundedness failed -> deterministic template
+        rejected = [i for i in out["issues"] if i.startswith("ungrounded")]
         out = g.output_guard(resolver.template(facts), {order["order_id"]}, amounts, nums, catalog, allowed_items)
+        out["issues"] = rejected + out["issues"]          # keep why the model's draft was rejected
         meta["groundedness_fallback"] = True
     g.audit("resolved", user=s["user"], order=order["order_id"], decision=facts["decision"],
             amount=facts["amount"], hitl=facts["supervisor_hitl"], provider=meta.get("provider"))

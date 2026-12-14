@@ -12,3 +12,4 @@ __pycache__/
 .~lock*
 Project_06_*.docx
 UST_00_*.docx
+data/.oidc_private.pem

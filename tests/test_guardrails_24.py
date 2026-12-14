@@ -216,15 +216,17 @@ def test_21_canary_detection():
 
 
 def test_22_schema_validation_reask_and_encoding(monkeypatch):
-    assert g.validate_reply_json('{"message": "Hello there, your order shipped."}')[0]
-    for bad in ("not json", '{"msg": "x"}', '{"message": 5}', '{"message": "hi", "extra": 1}'):
+    assert g.validate_reply_json('{"message": "Hello there, your order shipped.", "claims": [{"field": "status", "value": "Shipped"}]}')[0]
+    for bad in ("not json", '{"msg": "x"}', '{"message": 5}', '{"message": "hi", "extra": 1}',
+                '{"message": "Hello there, your order shipped."}',                       # claims are required
+                '{"message": "Hello there.", "claims": [{"field": "password", "value": "x"}]}'):  # unknown field
         assert not g.validate_reply_json(bad)[0]
     calls = []
 
     def fake(system, prompt, **kw):
         calls.append(prompt)
         return {"provider": "claude", "model": "m",
-                "text": "oops" if len(calls) == 1 else '{"message": "Your order is on its way."}'}
+                "text": "oops" if len(calls) == 1 else '{"message": "Your order is on its way.", "claims": []}'}
     from app.agents import agents
     monkeypatch.setattr(agents, "call_llm", fake)
     facts = {"order_id": "ORD-1", "item": "x", "decision": "status_info", "status": "Shipped"}
@@ -260,11 +262,11 @@ def test_20b_groundedness_blocks_invented_channels_and_links():
 
 def test_15b_manifest_has_tool_hashes_and_write_tools_denied(tmp_path):
     man = json.loads((policy.ROOT / "policies" / "mcp_manifest.json").read_text(encoding="utf8"))["servers"]
-    assert len(man["retail_orders"]["tools"]) == 2 and len(man["return_policies"]["tools"]) == 16
-    assert mcp_guard.check_denied_write_tools() == []
+    assert len(man["retail_orders"]["tools"]) == 2 and set(man["return_policies"]["tools"]) == {"list_policies", "read_policy"}
+    assert mcp_guard.check_denied_write_tools() == []                          # defence in depth, kept
     weak = tmp_path / "settings.json"
     weak.write_text(json.dumps({"permissions": {"deny": ["mcp__return_policies__write_file"]}}))
     assert len(mcp_guard.check_denied_write_tools(weak)) == 5                  # other write tools would be exposed
-    name, desc = "read_file", "A changed description"
+    name, desc = "read_policy", "A changed description"
     probs = mcp_guard.scan_tools([(name, desc)], {name: man["return_policies"]["tools"][name]})
     assert any("rug pull" in p for p in probs)

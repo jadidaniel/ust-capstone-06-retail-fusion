@@ -1,3 +1,28 @@
-receivers: {otlp: {protocols: {grpc: {endpoint: 0.0.0.0:4317}}}}
-exporters: {debug: {verbosity: basic}}
-service: {pipelines: {traces: {receivers: [otlp], exporters: [debug]}}}
+# OTel collector: receives spans (including "security_event" spans that carry the Sigma rule id and level) from the app
+# and forwards them to the SIEM over OTLP/HTTP. Set SIEM_OTLP_ENDPOINT (compose passes it in) and allow the SIEM host
+# in deploy/squid.conf; until then the exporter points at an unroutable placeholder and the debug exporter still logs.
+receivers:
+  otlp: {protocols: {grpc: {endpoint: 0.0.0.0:4317}}}
+processors:
+  batch: {}
+  filter/security:
+    error_mode: ignore
+    traces:
+      span:
+        - 'name != "security_event"'
+exporters:
+  debug: {verbosity: basic}
+  otlphttp/siem:
+    endpoint: ${env:SIEM_OTLP_ENDPOINT}
+    retry_on_failure: {enabled: true}
+    sending_queue: {enabled: true}
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [debug]
+    traces/siem:
+      receivers: [otlp]
+      processors: [filter/security, batch]
+      exporters: [otlphttp/siem]

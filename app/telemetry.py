@@ -59,6 +59,8 @@ def span(name: str, **attrs):
 SIGMA = {
     "blocked_injection": ("retail-llm-prompt-injection", "high", ["attack.initial_access", "owasp.llm01"]),
     "blocked_moderation": ("retail-harmful-content", "medium", ["owasp.llm05"]),
+    "judge_unavailable": ("retail-safety-judge-unavailable", "medium", ["attack.defense_evasion"]),
+    "blocked_business_rule": ("retail-business-rule-violation", "low", ["owasp.llm06"]),
     "obo_denied": ("retail-obo-violation", "high", ["attack.privilege_escalation", "owasp.llm06"]),
     "refund_initiation_denied": ("retail-refund-role-violation", "medium", ["attack.impact"]),
     "hitl_decision_denied": ("retail-hitl-approval-violation", "high", ["attack.privilege_escalation"]),
@@ -86,6 +88,12 @@ def record(event: str, fields: dict) -> dict:
                   (row["ts"], event, user, json.dumps(fields, default=str)))
     if event in SIGMA:
         rid, level, tags = SIGMA[event]
+        with _tracer.start_as_current_span("security_event") as sp:   # forwarded to the SIEM by the collector
+            sp.set_attribute("security.rule_id", rid)
+            sp.set_attribute("security.level", level)
+            sp.set_attribute("security.event", event)
+            sp.set_attribute("security.tags", ",".join(tags))
+            sp.set_attribute("enduser.id", str(user or ""))
         with open(_logs() / "security_events.jsonl", "a", encoding="utf8") as f:
             f.write(json.dumps({"rule_id": rid, "level": level, "tags": tags, **row}, default=str) + "\n")
     return row

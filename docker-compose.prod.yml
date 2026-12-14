@@ -10,11 +10,15 @@ services:
       OIDC_ISSUER: https://auth.ust-capstone.internal
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
       GUARDRAILS_MODE: FULL_PRODUCTION
+      ZDR_REQUIRED: "true"                                   # Claude only after ZDR_CONFIRMED=true in .env.prod
       HTTPS_PROXY: http://squid:3128
       NO_PROXY: ollama,otel-collector,localhost,127.0.0.1
       LOG_DIR: /tmp/logs
       AUDIT_DB: /srv/app/data/audit/audit.db
       RETAIL_DB: /srv/app/data/state/retail_orders.db
+      OIDC_KEY_PATH: /srv/app/data/state/.oidc_private.pem   # signing key on the volume (read-only image)
+      OLLAMA_PREWARM: "true"                                # load llama3.1:8b at startup, not on first fallback
+      OLLAMA_TIMEOUT_S: "110"                               # CPU-only host: cold 8B model is slow
     user: "10001:10001"
     read_only: true
     tmpfs: [/tmp]
@@ -42,10 +46,15 @@ services:
     volumes: ["./deploy/squid.conf:/etc/squid/squid.conf:ro"]
     networks: [egress, edge]
   otel-collector:
-    image: otel/opentelemetry-collector:0.111.0
+    image: otel/opentelemetry-collector-contrib:0.111.0   # contrib build: needed for the filter processor
     command: ["--config=/etc/otel.yaml"]
     volumes: ["./deploy/otel-collector.yaml:/etc/otel.yaml:ro"]
-    networks: [backend]
+    environment:
+      SIEM_OTLP_ENDPOINT: ${SIEM_OTLP_ENDPOINT:-http://siem.invalid:4318}   # set in the shell or project .env
+      HTTPS_PROXY: http://squid:3128                                       # SIEM traffic leaves only via the allowlist
+      HTTP_PROXY: http://squid:3128
+      NO_PROXY: localhost,127.0.0.1
+    networks: [backend, egress]
   nginx:
     image: nginx:1.27-alpine
     volumes: ["./deploy/nginx.conf:/etc/nginx/nginx.conf:ro", "./deploy/certs:/etc/nginx/certs:ro"]

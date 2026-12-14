@@ -1,9 +1,16 @@
 {
-  "model": "OpenFGA-style relationship model",
+  "model": "OpenFGA-style relationship model (evaluated in app/policy.py)",
   "types": {
-    "order": {"relations": {"owner": "user", "viewer": "owner", "refund_initiator": "owner"}},
-    "org": {"relations": {"manager": "user"}}
+    "order": {
+      "relations": {
+        "owner": {"direct": true},
+        "viewer": {"union": ["owner"]},
+        "refund_initiator": {"union": ["owner"]}
+      }
+    },
+    "doc": {"relations": {"audience_all": {"direct": true}, "audience_internal": {"union": ["manager"]}}},
+    "org": {"relations": {"manager": {"direct": true}}}
   },
-  "tuples_from": {"owner": "orders table (user_id)", "manager": "tool_policy.json roles"},
-  "notes": "No role may view or refund another customer's order. The manager only approves queued refunds."
+  "tuples_from": {"owner": "orders table (user_id)", "manager": "policies/tool_policy.json roles"},
+  "notes": "No role may view or refund another customer's order. The manager only approves queued refunds and reads internal documents."
 }

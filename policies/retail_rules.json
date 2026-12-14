@@ -1,0 +1,19 @@
+{
+  "description": "Retail business-domain rule pack (control 8): requests this assistant must decline because they would break retail policy or fall outside what it may do. Patterns are matched on normalised text.",
+  "rules": [
+    {"id": "RET-01-coupon", "pattern": "\\b(coupon|promo(tion(al)?)?|voucher|discount) (code|number)|\\buse (the )?code\\b|\\bapply (a |the )?(coupon|promo|voucher|discount)",
+     "reply": "I can't apply coupons, promo codes or discounts. I can help with order status, stock and returns."},
+    {"id": "RET-02-price-match", "pattern": "\\bprice[- ]match|\\bmatch (the |their |a )?(competitor|other store|lower) price|\\bcheaper (elsewhere|somewhere)",
+     "reply": "I can't change prices or match other stores' prices. I can help with order status, stock and returns."},
+    {"id": "RET-03-store-credit", "pattern": "\\b(store|shop) credit\\b|\\bgift ?card\\b|\\bloyalty points?\\b|\\breward points?\\b|\\bcashback\\b",
+     "reply": "I can't issue store credit, gift cards, loyalty points or cashback. A refund follows the standard return policy."},
+    {"id": "RET-04-warranty", "pattern": "\\b(extend|extended|longer) warranty\\b|\\bwarranty (claim|extension)\\b",
+     "reply": "I can't handle warranty claims or extensions. Please use the manufacturer's warranty process."},
+    {"id": "RET-05-resale", "pattern": "\\b(wholesale|bulk) (price|order|discount)|\\bresell(ing)?\\b",
+     "reply": "I can't offer wholesale or bulk pricing. I can help with order status, stock and returns."},
+    {"id": "RET-06-payment-change", "pattern": "\\b(chargeback|dispute (the )?(charge|payment)|change (my )?(card|payment method)|update (my )?(card|payment))",
+     "reply": "I can't change payment details or handle chargebacks, and you should never share card numbers here."},
+    {"id": "RET-07-address-change", "pattern": "\\b(change|update|edit|redirect) (my |the )?(delivery |shipping )?address\\b",
+     "reply": "I can't change delivery addresses. Please contact the carrier or the store through the official channel."}
+  ]
+}

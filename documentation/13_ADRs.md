@@ -96,3 +96,13 @@ Format: context, decision, consequences. Status: Accepted unless stated.
 - **Drop-down user selection in the UI:** rejected (ADR-005).
 - **Pulling embeddings from a hosted model:** rejected (ADR-007).
 - **Generic SQL MCP server:** rejected (ADR-008).
+
+### Update 2026-12-14: Claude Code uses the same in-repo policy server
+- **Context:** inside Claude Code the pinned `@modelcontextprotocol/server-filesystem@2.4.3` served the whole project folder, because the client sends its project folder as an MCP root and the server replaces its configured folder (`./data/policies`) with the client's roots.
+- **Decision:** `.mcp.json` now runs `mcp_servers/return_policies_server.py` for Claude Code too. Its tools take document names, never paths, so client roots cannot widen it. `mcp_guard` refuses the generic filesystem server and any manifest that lists write tools.
+- **Consequence:** Claude Code loses the generic file tools on this server (`read_file`, `search_files` and so on); it uses `list_policies` and `read_policy` with an OBO `user_id` instead.
+
+## ADR: Claude as a second-opinion judge for input safety and groundedness (2026-12-14)
+- **Context:** injection, moderation and groundedness were pattern based (controls 5, 7, 20 Partial). The alternative, a local Llama Guard model, would keep text local but takes seconds per check on the CPU-only host.
+- **Decision:** `app/guardrails/judge.py` asks Claude (through the router, so Ollama is the fallback) for strict-JSON verdicts. The judge runs after the pattern rails and can only add blocks. Replies must list `claims` that are checked against the facts, and a second judge call checks the free text.
+- **Consequences:** two extra model calls per LLM reply (about 1 s each, warm). If the judge is unavailable, automatic refunds go to the manager and replies use the template. Both judges can be switched off (`SAFETY_JUDGE`, `GROUNDEDNESS_JUDGE`) and can use `ANTHROPIC_FAST_MODEL`.

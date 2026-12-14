@@ -1,6 +1,12 @@
-"""Local OIDC-style identity provider: password login -> signed, expiring, scoped token (virtual key).
-Real deployments swap this for the company OIDC issuer (OIDC_ISSUER); the token contract stays the same."""
-import base64
+"""OIDC identity layer (control 1).
+
+* Local IdP: password login issues short-lived RS256 JWTs with `iss`, `aud`, `sub`, `scope`, `exp`. The public key is
+  published as OIDC discovery + JWKS (`/.well-known/...`), so every verifier uses the same path as a real issuer.
+* External IdP: set OIDC_JWKS_URL (or OIDC_JWKS_FILE for air-gapped use), OIDC_EXPECTED_ISSUER and OIDC_AUDIENCE and the
+  company's tokens are verified instead. Only RS256 is accepted (no HS256 / alg=none confusion).
+* Virtual keys: tokens are scoped (`chat`, `mcp`, `service`); a token for one scope is refused for another, and callers
+  never receive the raw gateway key. Service identities get their own short-lived scoped tokens.
+"""
 import hashlib
 import hmac
 import json
@@ -10,31 +16,21 @@ import sqlite3
 import time
 from pathlib import Path
 
+import jwt
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+from jwt.algorithms import RSAAlgorithm
+
 ROOT = Path(__file__).resolve().parent.parent
 ISSUER = os.getenv("OIDC_ISSUER", "https://auth.ust-capstone.internal")
+AUDIENCE = os.getenv("OIDC_AUDIENCE", "retail-cx")
 TOKEN_TTL = int(os.getenv("TOKEN_TTL_SECONDS", "28800"))
+PUBLIC_URL = os.getenv("OIDC_PUBLIC_URL", "http://localhost:8000")
+_KEYS: dict = {}
 
 
 def _users_db() -> Path:
     return Path(os.getenv("USERS_DB", ROOT / "data" / "users.db"))
-
-
-def _secret() -> bytes:
-    env = os.getenv("AUTH_SECRET")
-    if env:
-        return env.encode()
-    f = ROOT / "data" / ".auth_secret"
-    if not f.exists():
-        f.write_text(secrets.token_hex(32))
-    return f.read_text().strip().encode()
-
-
-def _b64(b: bytes) -> str:
-    return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
-
-
-def _unb64(s: str) -> bytes:
-    return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
 
 
 def _hash(password: str, salt: bytes) -> str:
@@ -49,7 +45,7 @@ def set_password(user_id: str, role: str, password: str):
 
 
 def authenticate(user_id: str, password: str) -> dict:
-    """Returns {'token', 'claims'}; raises PermissionError on any failure (constant-ish time)."""
+    """Returns {'token', 'claims'}; raises PermissionError on any failure (same message for every cause)."""
     try:
         with sqlite3.connect(_users_db()) as c:
             row = c.execute("SELECT role, salt, pw_hash FROM users WHERE user_id=?", (user_id,)).fetchone()
@@ -62,25 +58,83 @@ def authenticate(user_id: str, password: str) -> dict:
     return issue_token(user_id, row[0])
 
 
-def issue_token(user_id: str, role: str, scopes=("chat",)) -> dict:
+# ---------------- keys, JWKS, discovery ----------------
+def _key():
+    path = Path(os.getenv("OIDC_KEY_PATH", ROOT / "data" / ".oidc_private.pem"))
+    if path not in _KEYS:
+        if path.exists():
+            priv = serialization.load_pem_private_key(path.read_bytes(), None)
+        else:
+            priv = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(priv.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                                serialization.NoEncryption()))
+        der = priv.public_key().public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+        _KEYS[path] = (priv, hashlib.sha256(der).hexdigest()[:16])
+    return _KEYS[path]
+
+
+def jwks() -> dict:
+    priv, kid = _key()
+    jwk = json.loads(RSAAlgorithm.to_jwk(priv.public_key()))
+    return {"keys": [{**jwk, "kid": kid, "use": "sig", "alg": "RS256"}]}
+
+
+def discovery() -> dict:
+    return {"issuer": ISSUER, "jwks_uri": f"{PUBLIC_URL}/.well-known/jwks.json",
+            "token_endpoint": f"{PUBLIC_URL}/api/v1/login", "id_token_signing_alg_values_supported": ["RS256"],
+            "grant_types_supported": ["password"], "scopes_supported": ["chat", "mcp", "service"],
+            "subject_types_supported": ["public"]}
+
+
+# ---------------- issuing ----------------
+def issue_token(user_id: str, role: str, scopes=("chat",), ttl: int | None = None, token_use: str = "user") -> dict:
     now = int(time.time())
-    claims = {"iss": ISSUER, "sub": user_id, "role": role, "scope": list(scopes),
-              "iat": now, "exp": now + TOKEN_TTL, "jti": secrets.token_hex(6)}
-    head = _b64(json.dumps({"alg": "HS256", "typ": "JWT"}).encode())
-    body = _b64(json.dumps(claims).encode())
-    sig = _b64(hmac.new(_secret(), f"{head}.{body}".encode(), hashlib.sha256).digest())
-    return {"token": f"{head}.{body}.{sig}", "claims": claims}
+    claims = {"iss": ISSUER, "aud": AUDIENCE, "sub": user_id, "role": role, "scope": list(scopes),
+              "token_use": token_use, "iat": now, "exp": now + (ttl or TOKEN_TTL), "jti": secrets.token_hex(6)}
+    priv, kid = _key()
+    return {"token": jwt.encode(claims, priv, algorithm="RS256", headers={"kid": kid}), "claims": claims}
 
 
-def verify_token(token: str) -> dict:
+def issue_service_token(service: str, scopes=("service",), ttl: int = 900) -> dict:
+    """Scoped, short-lived virtual key for a service identity (no human OBO)."""
+    return issue_token(f"svc:{service}", "service", scopes=scopes, ttl=ttl, token_use="service")
+
+
+# ---------------- verifying ----------------
+def _verification_key(token: str, header: dict):
+    jwks_file = os.getenv("OIDC_JWKS_FILE")
+    jwks_url = os.getenv("OIDC_JWKS_URL")
+    if jwks_file:
+        keyset = jwt.PyJWKSet.from_json(Path(jwks_file).read_text(encoding="utf8"))
+        for k in keyset.keys:
+            if k.key_id == header.get("kid"):
+                return k.key
+        raise ValueError("signing key not found in JWKS")
+    if jwks_url:
+        from app import gateway
+        gateway.assert_egress_allowed(jwks_url)
+        return jwt.PyJWKClient(jwks_url, cache_keys=True).get_signing_key_from_jwt(token).key
+    priv, kid = _key()
+    if header.get("kid") != kid:
+        raise ValueError("unknown signing key")
+    return priv.public_key()
+
+
+def verify_token(token: str, required_scope: str | None = None) -> dict:
+    """Verifies signature (RS256 only), issuer, audience and expiry. Raises PermissionError on any problem."""
     try:
-        head, body, sig = token.split(".")
-        good = _b64(hmac.new(_secret(), f"{head}.{body}".encode(), hashlib.sha256).digest())
-        if not hmac.compare_digest(sig, good):
-            raise ValueError("bad signature")
-        claims = json.loads(_unb64(body))
-        if claims.get("iss") != ISSUER or claims.get("exp", 0) < time.time():
-            raise ValueError("expired or wrong issuer")
-        return claims
+        header = jwt.get_unverified_header(token)
+        if header.get("alg") != "RS256":
+            raise ValueError("only RS256 is accepted")
+        claims = jwt.decode(token, _verification_key(token, header), algorithms=["RS256"],
+                            audience=os.getenv("OIDC_AUDIENCE", AUDIENCE),
+                            issuer=os.getenv("OIDC_EXPECTED_ISSUER", ISSUER),
+                            options={"require": ["exp", "iat", "sub", "iss", "aud"]})
     except Exception as exc:
         raise PermissionError(f"Invalid token: {exc}") from exc
+    scope = claims.get("scope", [])
+    claims["scope"] = scope.split() if isinstance(scope, str) else list(scope)
+    if required_scope and required_scope not in claims["scope"]:
+        raise PermissionError(f"token lacks the '{required_scope}' scope")
+    return claims

@@ -9,7 +9,7 @@ from app.guardrails import mcp_guard
 
 TODAY = date(2026, 12, 13)
 GOOD = {"GUARDRAILS_MODE": "FULL_PRODUCTION", "AUTH_SECRET": "a" * 64, "ANTHROPIC_API_KEY": "real-looking-key",
-        "ZDR_MODE": "true", "OIDC_ISSUER": "https://auth.example.internal"}
+        "ZDR_MODE": "true", "ZDR_REQUIRED": "true", "OIDC_ISSUER": "https://auth.example.internal"}
 
 
 # ---- GUARDRAILS_MODE is enforced, not decorative ----

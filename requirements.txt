@@ -11,3 +11,8 @@ chromadb
 opentelemetry-api
 opentelemetry-sdk
 mcp
+jsonschema
+PyJWT
+cryptography
+cedarpy
+opentelemetry-exporter-otlp-proto-grpc

@@ -2,6 +2,59 @@
 
 Honest status at v1.0. Items are ordered by risk within each section.
 
+## 0000. Partial controls closed (v1.5, 2026-12-14)
+
+Controls 5, 7, 15 and 20 moved from Partial to Implemented; 3 and 24 were tightened but stay Partial. 22 of 24 controls are now Implemented. Test suite: 149 tests (`tests/test_partial_controls.py` added).
+
+**Docker rebuild and live check (2026-12-14, 16:00 UTC):** the production stack was rebuilt (`docker compose -f docker-compose.prod.yml up -d --build`): all five containers running, app healthy, `https://localhost/healthz` 200, port 80 redirects to HTTPS, `POST /api/v1/smoke-test` 200 with a bearer token. The pattern rail and the retail rule pack block in the container. The ZDR gate works: with `ZDR_REQUIRED=true` and no confirmation, replies come from Ollama with the reason recorded; one full LLM reply (judge, reply and groundedness judge all on the CPU-only Ollama) took 170 s. The contrib collector loaded the new config, received `security_event` spans, and handed them to the `otlphttp/siem` exporter, which failed only because `SIEM_OTLP_ENDPOINT` is still the placeholder. Found and fixed during the check: the OIDC discovery and JWKS routes were documented but missing from the API; `GET /.well-known/openid-configuration` and `/.well-known/jwks.json` now served over HTTPS (public key only, `test_oidc_discovery_and_jwks_are_published`). The `state_data` volume was kept, so `ORD-5512` is still missing in the container until the volume is reseeded.
+
+| Control | Change | Evidence |
+|---|---|---|
+| 5 Injection, 7 Moderation | Model judge `app/guardrails/judge.py`: Claude first (via the router), strict JSON schema, spotlighted and redacted input, canary check. It runs after the pattern rails and can only add blocks. If it is unavailable, a refund that would be automatic goes to the manager queue instead (`judge_unavailable` audit and Sigma event) | Unit and pipeline tests with fakes; live check on the gateway: a role-play attack, a fake-authority attack and an illegal-activity request that the patterns miss were all blocked; plain and angry questions passed |
+| 20 Groundedness | The reply schema now requires `claims` (field and value); each claim must match the facts. A model judge then checks the free text against the facts. Any failure, or the judge being unavailable, gives the template; rejection reasons stay in `dlp_issues` | Tests; live: three real Claude replies passed all layers (no false template fallback) |
+| 15 MCP | Both servers are in-repo, read-only and take no paths, so the Claude Code-only deny rule is now just a backstop | `test_15`-`test_15e` |
+| 3 ZDR (still Partial) | Prompts are PII-redacted again right before they leave; `ZDR_REQUIRED=true` (required in FULL_PRODUCTION) keeps every call on local Ollama until `ZDR_CONFIRMED=true` | Tests. Needs the gateway owner's written confirmation |
+| 24 SIEM (still Partial) | Every security event is also a `security_event` span; the collector (now the contrib image) forwards those to `SIEM_OTLP_ENDPOINT` through Squid | Span export tested against a gRPC test collector. Needs a SIEM endpoint, a Docker run of the collector config, and CI on GitHub |
+
+Trade-offs to know:
+- With the LLM on, a resolved order now makes three Claude calls (input judge, reply, groundedness judge): about 3.5 to 5 s per reply measured live, against about 2 s before. The under-2 s KPI is still met with the LLM off (template replies). Setting `ANTHROPIC_FAST_MODEL` lets the judges use a faster model; `SAFETY_JUDGE` and `GROUNDEDNESS_JUDGE` can be switched off.
+- **Action on the production stack:** with `ZDR_REQUIRED=true` the stack answers only from Ollama until `.env.prod` has `ZDR_CONFIRMED=true`. Set it only after the gateway owner confirms zero retention.
+- The judge is a model and can be wrong. Pattern blocks always win, and money decisions fail safe to a human.
+
+## 000. Second audit against the brief (v1.4, 2026-12-14)
+
+The brief was re-read and checked against the repository, including the Cedar, RS256-JWT and rule-pack work. The test suite is now 125 tests (`tests/test_brief_gaps.py` added). This section supersedes the matching rows of section 00 below.
+
+### Gaps found and fixed
+
+| # | Gap | Fix | Evidence |
+|---|---|---|---|
+| 1 | `cedarpy`, `PyJWT`, `cryptography`, `jsonschema` and the OTLP exporter were imported but missing from `requirements.txt`: a fresh clone, CI or Docker build would fail, and OTLP export was silently off in the container | Added to `requirements.txt` | `test_requirements_cover_every_third_party_import` |
+| 2 | The RS256 signing key `data/.oidc_private.pem` was not in `.gitignore` / `.dockerignore`, and the read-only container could not write it | Both ignore files updated; compose sets `OIDC_KEY_PATH` on the state volume | `test_signing_key_and_secrets_never_shipped` |
+| 3 | The retail rule pack (`policies/retail_rules.json`) was loaded but never called | Wired into the input node of the pipeline; audit event `blocked_business_rule` with a Sigma rule | `test_08b`-`test_08d` |
+| 4 | Cedar engine, JWT/JWKS and external-IdP verification had no tests | 3 Cedar tests, 3 identity tests (alg none, HS256 confusion, expiry, audience, scope, simulated company IdP through a JWKS file) | `test_13b`-`d`, `test_01b`-`d` |
+| 5 | PostToolUse hook only flagged PII (brief: "strips") and fired on every MCP tool (browser, widgets) | MCP output is rewritten with masked values (`updatedMCPToolOutput`); Bash output is still blocked with a reason; matchers limited to Bash and the two project MCP servers; loopback IPs ignored | `test_hook_*` (live Claude Code behaviour of `updatedMCPToolOutput` not yet checked in a session) |
+| 6 | Slack HITL notifier never sent | Sent to a local webhook stand-in and checked (ids and amount only); `hooks.slack.com` added to the Squid allowlist; settings in `.env.prod.example` | `test_slack_*`, `test_hitl_queue_triggers_slack` |
+| 7 | OTLP export never seen reaching a collector | Spans received by an in-process gRPC OTLP collector | `test_24b_otlp_spans_reach_a_grpc_collector` |
+| 8 | Timeouts hard-coded (Ollama 110 s vs brief 30 s) | `CLAUDE_TIMEOUT_S` (default 20) and `OLLAMA_TIMEOUT_S` (default 30) per the brief; compose sets 110 for the CPU-only host | `test_llm_timeouts_follow_brief_defaults_and_env` |
+| 9 | First fallback reply was a multi-minute cold start | `OLLAMA_PREWARM=true` (set in compose) loads the model in the background at API start | `test_ollama_prewarm_loads_the_fallback_model` |
+| 10 | Model tiers: brief names Haiku and Sonnet | `ANTHROPIC_FAST_MODEL=claude-haiku-4-5` documented in `.env.prod.example` (routine replies); the gateway alias stays the main model | config |
+| 11 | Docs described a Python evaluator, HMAC tokens and 8 PII types | Documents 03 and 14 updated: 18 controls Implemented, 6 Partial | this file, document 03 |
+| 12 | Root `README.md` was a two-line stub | Quick start, gate commands and links | `README.md` |
+| 13 | The `return_policies` filesystem server, configured for `./data/policies`, reported the whole project folder as allowed inside Claude Code (file metadata for `CLAUDE.md` was returned). Claude Code sends its project folder as an MCP root and `server-filesystem` replaces its configured folder with the client's roots, so `.env.prod`, the signing key and demo credentials were readable through it. The earlier check used a plain MCP client without roots, so it missed this | `.mcp.json` now runs the in-repo read-only `mcp_servers/return_policies_server.py` (document names only, no paths, no write tools); the npm package is moved to `retired` in the manifest; the MCP scan refuses the generic filesystem server and any manifest with write tools; the live scan no longer needs npm and runs in CI | `test_15c`-`test_15e`, `mcp_guard --live` (takes effect in a new Claude Code session) |
+
+### Gaps that still need you or outside infrastructure
+
+| # | Gap | What is needed |
+|---|---|---|
+| A | CI workflow has never run on GitHub | Push the feature branch (your decision); then read the Actions run |
+| B | Real company OIDC issuer and a real SIEM | Issuer URL / JWKS and a SIEM endpoint from the organisation |
+| C | Slack alert to a real channel | A Slack incoming-webhook URL in `.env.prod` and `EGRESS_ALLOWLIST=hooks.slack.com` |
+| D | Team process in the brief (4-5 engineers, worktrees, standups, peer review) | Solo build with Claude Code: disclosed, not claimed |
+| E | Six controls stay Partial (3, 5, 7, 15, 20, 24) | Design limits listed in document 03 (pattern-based classifiers, ZDR depends on the gateway, Claude Code-only deny rule) |
+| F | Fallback model on CPU is about 50 s per warm reply, so the under-2 s KPI holds for the Claude and template paths only | GPU host or a smaller fallback model |
+| G | Done 2026-12-14: Docker stack rebuilt (section 0000); `scripts/seed_orders.py` added the missing `ORD-5512` and the 10 new orders `ORD-1026`-`ORD-1035` to the container's state volume without touching refunds or the queue (36 orders) | `docker compose -f docker-compose.prod.yml up -d --build`; `docker volume rm retail-cx_state_data` to reseed with `ORD-5512` |
+
 ## 00. Final audit against the project brief (v1.2, 2026-12-13)
 
 Every requirement in `Project_06_...docx` and the matching section of `UST_00_Participant_Helper_Guide.docx` was re-read and checked against the repository, the running stack and the tests (90 passing).
@@ -72,6 +125,8 @@ Follow-up verification (2026-12-13):
 
 One full-suite run (right after the MCP changes) reported 1 failed, 75 passed; the failing test was not captured. The next 8 consecutive runs, including runs straight after the MCP scan, passed (76 of 76). The timing-based tests are the likely candidates (the under-2-second latency check in `test_eval_gate.py`, and the circuit-breaker sleep in `test_02`), on a 2-core VM that was also running the Docker stack and Ollama. To catch it next time, run `python -m pytest tests -q -rf` and record the test name; consider loosening or isolating the timing assertions.
 
+Recurred once on 2026-12-14 (v1.5): one full run reported 7 failed, 141 passed, straight after a live gateway check; the output was not captured. The next 6 full runs (including the same gate-then-suite sequence) all passed 148 of 148. Several tests at once points to shared state rather than timing; still unexplained. Seen again before the v1.5 commit: one PR-gate run reported 1 failed, 37 passed (not captured) while the Docker stack, including Ollama, was running on the same 2-core VM; the next 13 gate runs and the full suite passed. A CPU-bound timing check (the under-2 s latency test) is a likely candidate for this one.
+
 ## 1. Not yet verified in this environment
 
 | Item | State |
@@ -139,6 +194,8 @@ One full-suite run (right after the MCP changes) reported 1 failed, 75 passed; t
 |---|---|---|
 | 0.1 | 2026-12 | Prototype: router, guardrails, agents, Streamlit UI, 21 tests |
 | 0.2 | 2026-12 | Roles (supervisor U-110, manager U-101), stock check for all |
+| 1.5 | 2026-12-14 | Model judge (Claude) for injection, moderation and groundedness; claim-level reply schema; ZDR gate and provider-side redaction; security events forwarded for the SIEM; OIDC discovery/JWKS routes added; Docker stack rebuilt and checked; 22 of 24 controls Implemented; 149 tests |
+| 1.4 | 2026-12-14 | Second audit: Cedar engine, RS256 JWT/JWKS and 24-type PII documented and tested; retail rule pack wired in; filesystem MCP server retired (scope widened by client roots); dependencies and signing-key ignore fixed; PII hook masks MCP output; Slack and OTLP verified against local stand-ins; configurable timeouts and fallback pre-warm; 125 tests |
 | 1.3 | 2026-12-13 | Role change: supervisor role removed (U-110 is a customer); any customer may start a refund on their own order; only U-101 approves above the cap; self-approval audited; return-window/price override injection patterns added; 90 tests |
 | 1.2 | 2026-12-13 | Final audit against the brief: Desktop MCP config fixed (read-only in-repo servers), `GUARDRAILS_MODE` enforced at startup, TLS on nginx, `ORD-5512` added, optional fast-model tier; 90 tests |
 | 1.1 | 2026-12-13 | Both MCP servers launched and tested; write tools denied and the deny rule verified in a Claude Code session; package integrity re-checked; tool hashes recorded; live scan added; 76 tests |

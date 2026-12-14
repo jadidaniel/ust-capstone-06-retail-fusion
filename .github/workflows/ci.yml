@@ -10,7 +10,7 @@ jobs:
       - run: pip install -r requirements.txt
       - run: python scripts/seed_users.py
       - name: MCP pin and description scan
-        run: python -m app.guardrails.mcp_guard
+        run: python -m app.guardrails.mcp_guard --live   # launches both in-repo servers and checks tool hashes
       - name: 24-control guardrail check + red-team / go-live gate
         run: pytest tests/test_guardrails_24.py tests/test_eval_gate.py -v
       - name: Unit tests

@@ -21,6 +21,8 @@ def validate_startup(env=None) -> list[str]:
         problems.append("ANTHROPIC_API_KEY is missing or a placeholder")
     if env.get("ZDR_MODE", "true") != "true":
         problems.append("ZDR_MODE must be true")
+    if env.get("ZDR_REQUIRED", "false") != "true":
+        problems.append("ZDR_REQUIRED must be true (Claude is used only after ZDR_CONFIRMED=true)")
     if not env.get("OIDC_ISSUER"):
         problems.append("OIDC_ISSUER must be set")
     from app.guardrails import mcp_guard

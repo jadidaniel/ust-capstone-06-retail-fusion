@@ -1,5 +1,7 @@
 """FastAPI backend: /healthz, /api/v1/login, /chat, /hitl, /erase, /smoke-test. All routes except health/login need a Bearer token."""
 import asyncio
+import os
+import threading
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, Header, HTTPException
@@ -12,6 +14,8 @@ from app.guardrails import middleware as g
 async def lifespan(_app):
     # FULL_PRODUCTION refuses to start with weak security settings (run in a thread: the MCP scan uses asyncio.run)
     await asyncio.to_thread(config.enforce_startup)
+    if os.getenv("OLLAMA_PREWARM", "false").lower() == "true":   # load the fallback model in the background
+        threading.Thread(target=llm_router.prewarm_ollama, daemon=True).start()
     yield
 
 
@@ -44,6 +48,18 @@ def claims(authorization: str = Header(default="")) -> dict:
 @app.get("/healthz")
 def healthz():
     return {"status": "ok", "breaker": llm_router.BREAKER.state, "fallback_model": llm_router.FALLBACK_MODEL}
+
+
+@app.get("/.well-known/openid-configuration")
+def openid_configuration():
+    """OIDC discovery (control 1): verifiers find the JWKS here, as with a real issuer."""
+    return auth.discovery()
+
+
+@app.get("/.well-known/jwks.json")
+def jwks():
+    """Public signing keys only (RS256); the private key never leaves the server."""
+    return auth.jwks()
 
 
 @app.post("/api/v1/login")

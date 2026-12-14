@@ -8,3 +8,4 @@ data/demo_credentials.json
 data/.auth_secret
 **/__pycache__
 *.docx
+data/.oidc_private.pem

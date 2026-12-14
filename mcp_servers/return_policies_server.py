@@ -1,6 +1,7 @@
-"""Read-only, audience-aware MCP server for the return-policy documents (used by Claude Desktop).
+"""Read-only, audience-aware MCP server for the return-policy documents (Claude Code via .mcp.json and Claude Desktop).
 Unlike a generic filesystem server it has NO write tools, cannot read outside data/policies,
-sanitises documents (hidden instructions removed) and applies the same role rules as the app."""
+sanitises documents (hidden instructions removed) and applies the same role rules as the app. Tools take a document
+NAME, never a path, so client-sent MCP roots cannot widen what it serves."""
 import sys
 from pathlib import Path
 

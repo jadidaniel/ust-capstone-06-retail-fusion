@@ -1,13 +1,22 @@
-"""Policy-as-code: single source of truth is data/policies/return_policy.md + policies/tool_policy.json.
-ReBAC (OpenFGA-style) tuples are derived from the orders table and the role map."""
+"""Policy-as-code (controls 9 and 13).
+
+* Refund cap and return window come from data/policies/return_policy.md (single source of truth).
+* Every tool call is evaluated by the Cedar engine (cedarpy) against policies/retail.cedar: default deny, dollar limits
+  (cents), read/write action groups and a read-only mode. The cap in the Cedar file is filled from the markdown policy.
+* ReBAC (OpenFGA-style): relationship tuples come from the orders table and policies/rebac_model.json defines how
+  relations expand (viewer and refund_initiator are both granted by owner).
+"""
 import json
 import re
 import sqlite3
 from pathlib import Path
 
+from cedarpy import is_authorized
+
 ROOT = Path(__file__).resolve().parent.parent
 POLICY_MD = ROOT / "data" / "policies" / "return_policy.md"
 TOOL_POLICY = json.loads((ROOT / "policies" / "tool_policy.json").read_text(encoding="utf8"))
+REBAC_MODEL = json.loads((ROOT / "policies" / "rebac_model.json").read_text(encoding="utf8"))
 
 
 def _parse_md():
@@ -20,6 +29,10 @@ def _parse_md():
 
 
 RETURN_WINDOW_DAYS, REFUND_CAP = _parse_md()
+CAP_CENTS = int(round(REFUND_CAP * 100))
+CEDAR_POLICIES = (ROOT / "policies" / "retail.cedar").read_text(encoding="utf8").replace("{{CAP_CENTS}}", str(CAP_CENTS))
+
+_ACTION_PARENTS = {a: g for g, acts in TOOL_POLICY["action_groups"].items() for a in acts}
 
 
 def role_of(user_id: str) -> str:
@@ -32,26 +45,52 @@ def _owner_tuples(db_path) -> set[tuple[str, str, str]]:
         return {(f"user:{u}", "owner", f"order:{o}") for o, u in c.execute("SELECT order_id, user_id FROM orders")}
 
 
+def _expands_to(relation: str) -> set[str]:
+    """Relations that grant `relation` (the relation itself plus its union members)."""
+    rel = REBAC_MODEL["types"]["order"]["relations"].get(relation)
+    if rel is None:
+        return set()
+    return {relation} | set(rel.get("union", []))
+
+
 def rebac_check(db_path, user_id: str, relation: str, order_id: str) -> bool:
+    granted = _expands_to(relation)
     tuples = _owner_tuples(db_path)
-    if (f"user:{user_id}", "owner", f"order:{order_id}") in tuples:
-        return relation in ("owner", "viewer", "refund_initiator")
-    return False  # no role may view or refund another customer's order
+    return any((f"user:{user_id}", r, f"order:{order_id}") in tuples for r in granted)
 
 
-# ---------------- Tool-call policy ----------------
-def evaluate(action: str, user_id: str, *, owner_id: str | None = None, audience: str | None = None) -> dict:
-    """Default deny. Every tool call goes through here."""
+# ---------------- Cedar evaluation ----------------
+def _user(uid: str, role: str | None = None) -> dict:
+    return {"uid": {"type": "User", "id": uid}, "attrs": {"role": role or role_of(uid)}, "parents": []}
+
+
+def evaluate(action: str, user_id: str, *, owner_id: str | None = None, audience: str | None = None,
+             amount: float | None = None, read_only: bool = False, resource_id: str = "resource") -> dict:
+    """Evaluates one tool call. Default deny. `amount` is in dollars; Cedar compares cents."""
     role = role_of(user_id)
-    for rule in TOOL_POLICY["rules"]:
-        if rule["action"] != action or role not in rule["roles"]:
-            continue
-        if rule.get("scope") == "own" and owner_id is not None and owner_id != user_id:
-            continue
-        if "audience" in rule and audience is not None and audience not in rule["audience"]:
-            continue
-        return {"allow": True, "rule": rule["id"], "role": role}
-    return {"allow": False, "rule": "default-deny", "role": role}
+    if action in ("track_order", "initiate_refund", "execute_refund_auto"):
+        rtype, rattrs = "Order", ({"owner": {"__entity": {"type": "User", "id": owner_id}}} if owner_id else {})
+    elif action == "read_policy_doc":
+        rtype, rattrs = "Doc", {"audience": audience or "all"}
+    elif action == "stock_check":
+        rtype, rattrs = "Catalog", {}
+    elif action == "approve_hitl":
+        rtype, rattrs = "Queue", {}
+    else:
+        rtype, rattrs = "Unknown", {}
+    entities = [_user(user_id, role), {"uid": {"type": rtype, "id": resource_id}, "attrs": rattrs, "parents": []},
+                {"uid": {"type": "Action", "id": action},
+                 "attrs": {}, "parents": ([{"type": "Action", "id": _ACTION_PARENTS[action]}] if action in _ACTION_PARENTS else [])},
+                {"uid": {"type": "Action", "id": "read"}, "attrs": {}, "parents": []},
+                {"uid": {"type": "Action", "id": "write"}, "attrs": {}, "parents": []}]
+    if owner_id:
+        entities.append(_user(owner_id))
+    request = {"principal": f'User::"{user_id}"', "action": f'Action::"{action}"', "resource": f'{rtype}::"{resource_id}"',
+               "context": {"amount_cents": int(round((amount or 0) * 100)), "read_only": bool(read_only)}}
+    res = is_authorized(request, CEDAR_POLICIES, entities)
+    allowed = bool(res.allowed)
+    return {"allow": allowed, "rule": ",".join(res.diagnostics.reasons) or ("default-deny" if not allowed else "cedar"),
+            "role": role, "engine": "cedar"}
 
 
 def refund_decision(amount: float, supervisor_approved: bool = False) -> dict:

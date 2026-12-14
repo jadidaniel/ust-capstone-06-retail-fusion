@@ -7,8 +7,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from app import auth, data, memory, orchestrator, policy, telemetry
 from app.guardrails import middleware as g
 
-st.set_page_config(page_title="Retail CX Orchestrator", page_icon="🛒", layout="wide")
-st.title("Retail Supply-Chain & CX Orchestrator")
+st.set_page_config(page_title="Retail Fusion", page_icon="🛒", layout="wide")
+st.title("Retail Fusion")
 
 # ---------------- login (OIDC-style: password -> signed OBO token) ----------------
 claims = None

@@ -87,7 +87,6 @@ curl -fsSk -X POST https://localhost/api/v1/smoke-test -H "Authorization: Bearer
 Needs `deploy/certs/tls.crt|tls.key`. The API refuses to start in prod with weak secrets or failing MCP pins.
 
 ## Honest limitations (read before go-live)
-* **Not yet exercised against real services:** the Claude call, Ollama, OPA server, Docker stack, Nginx, tinyproxy and OTLP export were written to spec but not run here (no key/Docker in the build environment). Unit tests mock the LLM tiers. Run the deploy steps and smoke test in staging.
 * **OIDC:** tokens are HS256 for the capstone; use your IdP's RS256/JWKS validation in production. Dev-token route is disabled when `APP_ENV=prod`.
 * **ZDR:** Zero Data Retention is an Anthropic account agreement; the code enforces private fallback endpoints and sends a marker header, it cannot grant ZDR.
 * **MCP pins:** `.mcp.json` versions and `integrity` fields must be verified with `npm view <pkg>@<ver> dist.integrity` and re-pinned (`python scripts/pin_mcp.py`). Note `@modelcontextprotocol/server-sqlite` may not exist/may be deprecated on npm — confirm or swap for a maintained SQLite MCP server.

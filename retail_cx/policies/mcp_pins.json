@@ -1,0 +1,13 @@
+{
+  "tools": {
+    "get_order": "ee7e6dad9b872f225f739ae384f9010dc6a659bf81a3f72aa216007c22dc0e0a",
+    "list_orders": "62a8e23daab1b03d68ff2ded9b52f480eabb089d03bb1409173a4e326676201d",
+    "inventory_find": "e71dc66d8a96106d8a820847ca8b8107a5ae8dffe1f6c82af4458f5784b6219e",
+    "request_refund": "9b47f6ce7489eb45f1bc612d740ce81fc5fd16f3fa69205961bb1629bdc8f106",
+    "decide_refund": "3340c0dedf6987e316e10da1bb3d730c127adcf5247b238691480ee2a8b0e08f"
+  },
+  "mcp_servers": {
+    "retail_orders": "@modelcontextprotocol/server-sqlite@0.6.2",
+    "return_policies": "@modelcontextprotocol/server-filesystem@2025.7.1"
+  }
+}

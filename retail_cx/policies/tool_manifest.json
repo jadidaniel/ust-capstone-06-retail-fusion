@@ -1,0 +1,7 @@
+[
+  {"name": "get_order", "description": "Fetch order and shipment status for the authenticated customer only (OBO user_id scoped)."},
+  {"name": "list_orders", "description": "List the authenticated customer's recent orders."},
+  {"name": "inventory_find", "description": "Look up stock by warehouse, nearest fulfilment centre and alternative SKUs."},
+  {"name": "request_refund", "description": "Request a refund for an eligible order. Amount is computed server-side and evaluated by the OPA policy; amounts above the cap require supervisor approval."},
+  {"name": "decide_refund", "description": "Supervisor-only approval or rejection of a pending refund (HITL)."}
+]

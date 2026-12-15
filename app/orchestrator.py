@@ -5,7 +5,7 @@ from typing import Any, TypedDict
 
 from langgraph.graph import END, StateGraph
 
-from app import auth, data, gateway, memory, notify, policy, rag, telemetry
+from app import auth, data, gateway, llm_router, memory, notify, policy, rag, telemetry
 from app.agents.agents import CXResolutionAgent, IntentRouterAgent, InventoryAgent
 from app.guardrails import judge, middleware as g
 
@@ -217,7 +217,8 @@ GRAPH = _build()
 def handle(current_user_id: str, message: str, use_llm: bool = True, today: date | None = None) -> dict:
     """Trusted entry: current_user_id must come from a verified token (see handle_token)."""
     user = g.require_obo(current_user_id)
-    with telemetry.span("cx.request", user=user):
+    with telemetry.span("cx.request", user=user), \
+            llm_router.request_deadline(float(os.getenv("REQUEST_DEADLINE_S", "0") or 0)):
         out = GRAPH.invoke({"user": user, "role": policy.role_of(user), "message": message, "use_llm": use_llm,
                             "today": today or date.today()})
     return out["result"]

@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 
-from app import auth, config, data, llm_router, memory, orchestrator, policy, telemetry
+from app import auth, config, data, llm_router, memory, orchestrator, policy, rag, telemetry
 from app.guardrails import middleware as g
 
 @asynccontextmanager
@@ -15,8 +15,17 @@ async def lifespan(_app):
     # FULL_PRODUCTION refuses to start with weak security settings (run in a thread: the MCP scan uses asyncio.run)
     await asyncio.to_thread(config.enforce_startup)
     if os.getenv("OLLAMA_PREWARM", "false").lower() == "true":   # load the fallback model in the background
-        threading.Thread(target=llm_router.prewarm_ollama, daemon=True).start()
+        threading.Thread(target=_prewarm, daemon=True).start()
     yield
+
+
+def _prewarm():
+    """Chat model first, THEN the policy index (embedding model): loading both at once on CPU timed out."""
+    llm_router.prewarm_ollama()
+    try:
+        rag.get_index()
+    except Exception:
+        pass
 
 
 app = FastAPI(title="Retail CX Orchestrator", version="1.1.0", lifespan=lifespan)

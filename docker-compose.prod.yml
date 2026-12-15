@@ -19,6 +19,10 @@ services:
       OIDC_KEY_PATH: /srv/app/data/state/.oidc_private.pem   # signing key on the volume (read-only image)
       OLLAMA_PREWARM: "true"                                # load llama3.1:8b at startup, not on first fallback
       OLLAMA_TIMEOUT_S: "110"                               # CPU-only host: cold 8B model is slow
+      REQUEST_DEADLINE_S: "270"                             # whole chat request; must stay below nginx proxy_read_timeout (300s)
+      EMBED_PROVIDER: ollama                                # policy RAG: local semantic embeddings (hash fallback)
+      OLLAMA_EMBED_MODEL: nomic-embed-text
+      OLLAMA_EMBED_TIMEOUT_S: "60"                          # first call loads the model on CPU
     user: "10001:10001"
     read_only: true
     tmpfs: [/tmp]

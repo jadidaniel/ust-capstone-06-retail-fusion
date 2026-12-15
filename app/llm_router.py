@@ -1,5 +1,8 @@
 """LLM router: Claude (via company gateway) primary, local Ollama llama3.1:8b fallback."""
+import contextvars
 import os
+import time
+from contextlib import contextmanager
 from pathlib import Path
 
 import httpx
@@ -59,10 +62,46 @@ def _redact_for_provider(text: str) -> str:
     return g.redact_pii(text)[0]
 
 
+# ---- per-request deadline: every model call in one chat request shares one time budget ----
+_DEADLINE: contextvars.ContextVar[float | None] = contextvars.ContextVar("request_deadline", default=None)
+MIN_STEP_S = 2.0           # less than this left: skip the call instead of starting one that cannot finish
+
+
+class DeadlineExceeded(RuntimeError):
+    """Raised instead of starting a model call when the request's time budget is spent (callers degrade safely)."""
+
+
+@contextmanager
+def request_deadline(seconds: float | None):
+    """REQUEST_DEADLINE_S budget for one request; keep it below the reverse proxy's read timeout."""
+    token = _DEADLINE.set(time.monotonic() + seconds if seconds and seconds > 0 else None)
+    try:
+        yield
+    finally:
+        _DEADLINE.reset(token)
+
+
+def time_left() -> float | None:
+    d = _DEADLINE.get()
+    return None if d is None else d - time.monotonic()
+
+
+def cap_timeout(seconds: float, step: str = "model call") -> float:
+    """min(configured timeout, time left); raises DeadlineExceeded when the budget is (nearly) gone."""
+    left = time_left()
+    if left is None:
+        return seconds
+    if left < MIN_STEP_S:
+        raise DeadlineExceeded(f"request deadline reached before {step}")
+    return min(seconds, left)
+
+
 def call_llm(system_prompt: str, user_prompt: str, max_tokens: int = 600,
              allow_claude: bool = True, timeout: float | None = None, user: str = "anonymous",
              model: str | None = None, fallback_timeout: float | None = None) -> dict:
-    """Returns {provider, model, text, fallback_reason?}. Raises RuntimeError if both fail."""
+    """Returns {provider, model, text, fallback_reason?}. Raises RuntimeError if both fail
+    (DeadlineExceeded, a RuntimeError, when the request's time budget is spent)."""
+    cap_timeout(MIN_STEP_S, "the LLM call")
     reason = "claude disabled"
     key = os.getenv("ANTHROPIC_API_KEY")
     if allow_claude and key and zdr_blocked():
@@ -73,11 +112,13 @@ def call_llm(system_prompt: str, user_prompt: str, max_tokens: int = 600,
         reason = "daily budget exhausted"
     elif allow_claude and key:
         model = model or os.getenv("ANTHROPIC_MODEL", "claude-sonnet-4-5")
+        configured = timeout or float(os.getenv("CLAUDE_TIMEOUT_S", "20"))
+        claude_timeout = cap_timeout(configured, "Claude")
         try:
             from anthropic import Anthropic
             gateway.assert_egress_allowed(os.getenv("ANTHROPIC_BASE_URL") or "https://api.anthropic.com")
             client = Anthropic(api_key=key, base_url=os.getenv("ANTHROPIC_BASE_URL") or None,
-                               timeout=timeout or float(os.getenv("CLAUDE_TIMEOUT_S", "20")), max_retries=0, default_headers=gateway.zdr_headers())
+                               timeout=claude_timeout, max_retries=0, default_headers=gateway.zdr_headers())
             resp = client.messages.create(  # no temperature: gateway rejects it
                 model=model, max_tokens=max_tokens, system=system_prompt,
                 messages=[{"role": "user", "content": _redact_for_provider(user_prompt)}])
@@ -88,7 +129,8 @@ def call_llm(system_prompt: str, user_prompt: str, max_tokens: int = 600,
             BUDGET.charge(user, resp.usage.input_tokens + resp.usage.output_tokens)
             return {"provider": "claude", "model": model, "text": text}
         except Exception as exc:  # circuit-breaker style fallback
-            BREAKER.failure()
+            if claude_timeout >= configured:   # a timeout we shortened for the deadline is not Claude's fault
+                BREAKER.failure()
             reason = f"{type(exc).__name__}: {str(exc)[:120]}"
     elif allow_claude:
         reason = "no ANTHROPIC_API_KEY"
@@ -97,9 +139,10 @@ def call_llm(system_prompt: str, user_prompt: str, max_tokens: int = 600,
                "messages": [{"role": "system", "content": system_prompt},
                             {"role": "user", "content": user_prompt}],
                "keep_alive": os.getenv("OLLAMA_KEEP_ALIVE", "30m"), "options": {"num_predict": max_tokens}}
+    ollama_timeout = cap_timeout(fallback_timeout or float(os.getenv("OLLAMA_TIMEOUT_S", "30")), "Ollama")
     try:
         gateway.assert_egress_allowed(_ollama_chat_url())
-        r = httpx.post(_ollama_chat_url(), json=payload, timeout=fallback_timeout or float(os.getenv("OLLAMA_TIMEOUT_S", "30")))
+        r = httpx.post(_ollama_chat_url(), json=payload, timeout=ollama_timeout)
         r.raise_for_status()
         return {"provider": "ollama_fallback", "model": FALLBACK_MODEL,
                 "fallback_reason": reason, "text": r.json()["message"]["content"]}

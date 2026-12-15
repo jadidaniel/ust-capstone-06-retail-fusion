@@ -66,7 +66,7 @@ Deletes the caller's long-term memory, anonymises their audit rows. Response: `{
 | 403 | Not the manager (HITL decision, HITL list) |
 | 422 | Request body fails validation |
 | 500 | Unexpected server error (see Operations Runbook) |
-| 504 | Gateway timeout at nginx (LLM too slow; limit is 120 s) |
+| 504 | Gateway timeout at nginx (limit 300 s). Should not happen since v1.6: the app's per-request budget (`REQUEST_DEADLINE_S`, 270 s in Docker) ends every chat with a reply first, falling back to the template when the models run out of time |
 
 ## Examples
 

@@ -8,6 +8,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 os.environ.setdefault("RATE_LIMIT_PER_MIN", "100000")
+os.environ.setdefault("EMBED_PROVIDER", "hash")   # deterministic retrieval; Ollama embeddings are tested in test_rag_embeddings.py
 
 
 @pytest.fixture(autouse=True)
